@@ -27,14 +27,13 @@ Then open <http://localhost:8000/library/>. Details, timings and what each
 step does: "Running it (fresh machine)".
 
 **The product** (the corpora with the translations in them, the OGA set,
-the audio): point `corpora.conf` at the repositories the translations were
-published in, clone the OGA set, optionally fetch the audio, then start.
-The steps, in order, are under "Deploying the product elsewhere".
+the audio): `corpora.conf` already names the forks the translations are
+published in, so fetch, clone the OGA set, optionally fetch the audio, then
+start. The steps, in order, are under "Deploying the product elsewhere".
 
 ```
 git clone <this repository> scaife-local && cd scaife-local
-$EDITOR corpora.conf                                              # the published corpora
-bash scripts/fetch-data.sh                                        # deps + corpora
+bash scripts/fetch-data.sh                                        # deps + the corpora with the translations
 git clone <the OGA set's repository> data-sources/oga-corpora     # optional second set
 bash scripts/fetch-audio.sh all                                   # optional, 4.4 GB
 bash scripts/start-stack.sh oga                                   # or `bash bootstrap.sh`
@@ -50,7 +49,7 @@ brings it back, and the **Corpus set** page in the viewer (or
 - `data-sources/` — Perseus CTS text corpora (`.gitignore`d; auto-fetched)
 - `deps/` — cloned code dependencies (`.gitignore`d; auto-fetched)
 - `sv-data/` — host-side working tree bind-mounted into the container (CTS staging + sentinels + ATLAS DB)
-- `corpora.conf` — the text corpora to fetch, one per line with its git repository; the upstream repositories here, the repositories the translations were published in for a deployment (see "Deploying the product elsewhere")
+- `corpora.conf` — the text corpora to fetch, one per line with its git repository and branch: the three Greek corpora are the forks the translations are published in, the Latin and reference corpora the upstream repositories (see "Deploying the product elsewhere")
 - `scripts/fetch-data.sh [--plan]` — one-time fetch of everything in `deps/` and of the corpora in `corpora.conf` into `data-sources/` (`--plan` says what would go where); `scripts/test_fetch_data.py`
 - `scripts/fetch-audio.sh` — optional: fetch line-by-line audio packages from the `audio-v1` release into the audio directory the viewers mount (`--where` names it; see "Audio"); `scripts/test_fetch_audio.py`
 - `scripts/build-oga-corpora.py` — builds the OGA corpus set, served by the second viewer (`scaife-viewer-oga`): the Greek texts as Opera Graeca Adnotata annotated them, in place of the live clones (see "Corpus sets")
@@ -182,8 +181,9 @@ The bootstrap script:
 2. Runs `scripts/fetch-data.sh` if `deps/` or `data-sources/` are empty —
    clones the six open-license dependency repos (~620 MB shallow, of which
    `lexica` alone is 484 MB), fetches the Typst binary and the fonts for the
-   PDF export, and clones the corpora named in `corpora.conf` (the five
-   upstream repositories; shallow, measured ~3 GB).
+   PDF export, and clones the corpora named in `corpora.conf` (the three
+   Greek forks with the translations and the two upstream Latin and
+   reference repositories; shallow, measured ~3 GB).
 3. Stages a writable `sv-data/` tree with sentinels so the container
    entrypoint skips its own tarball downloads.
 4. Writes `deploy/.env` (mode 0600) if missing.
@@ -760,7 +760,10 @@ files, and the TEI header of each carries its quality figures (translate_kit
 
 - commit and push the three forks (`data-sources/canonical-greekLit`,
   `First1KGreek`, `pta_data`): the new `*.kit-*.xml` files and the edited
-  `__cts__.xml` files are the translations and their registration;
+  `__cts__.xml` files are the translations and their registration.
+  `corpora.conf` names these forks and their branches, so a clone of this
+  repository fetches the translations as they stand at the last push; after
+  a new batch of translations, push the forks again;
 - make `data-sources/oga-corpora` a repository too (`git init`, commit, push;
   1.1 GB; its `.corpus-set.json` and each corpus's `.snapshot` travel with it,
   its links to the Latin, reference and `kit-texts` corpora are relative, so
@@ -778,9 +781,8 @@ files, and the TEI header of each carries its quality figures (translate_kit
 ```
 # Docker (Engine 20.10+ with the Compose v2 plugin; "Requirements" above), git, curl, tar, python3
 git clone <this repository> scaife-local && cd scaife-local
-$EDITOR corpora.conf                 # the five corpora's URLs -> the repositories published in step 1,
-                                     # kit-texts' URL in place of `-`
-bash scripts/fetch-data.sh --plan    # what goes where
+bash scripts/fetch-data.sh --plan    # what goes where (corpora.conf names the forks of step 1;
+                                     # put kit-texts' URL in place of `-` once it is published)
 bash scripts/fetch-data.sh           # deps + corpora (shallow; ~5 GB)
 git clone <the OGA set's repository> data-sources/oga-corpora      # or unpack its archive there; optional
 bash scripts/fetch-audio.sh all      # optional: the 15 line-level audio packages, 4.4 GB (see "Audio")
