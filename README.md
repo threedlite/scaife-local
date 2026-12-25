@@ -392,7 +392,7 @@ python3 -m unittest scripts/test_check_blank_pages.py    # 3 tests
 python3 -m unittest scripts/test_switch_corpora.py       # 6 tests (a stub docker and curl)
 python3 -m unittest scripts/test_start_stack.py          # 6 tests
 python3 -m unittest scripts/test_stop_stack.py           # 4 tests
-python3 -m unittest scripts/test_compose_override.py     # 2 tests (both viewers get SCAIFE_BIND and SV_ALLOWED_HOSTS; 8001/8002 stay loopback)
+python3 -m unittest scripts/test_compose_override.py     # 2 tests (both viewers get SCAIFE_BIND and SV_ALLOWED_HOSTS; 8001/8002 stay loopback); needs PyYAML, skips with a message without it
 python3 -m unittest scripts/test_switch_agent.py         # 4 tests
 ```
 

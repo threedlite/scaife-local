@@ -7,7 +7,10 @@ python3 -m unittest scripts/test_compose_override.py"""
 import os
 import unittest
 
-import yaml
+try:
+    import yaml
+except ImportError:  # macOS's python3 has no PyYAML; Linux distributions usually do
+    raise unittest.SkipTest("PyYAML is not installed (python3 -m pip install pyyaml); the compose override is not checked")
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OVERRIDE = os.path.join(
