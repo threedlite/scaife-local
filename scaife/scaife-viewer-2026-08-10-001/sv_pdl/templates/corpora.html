@@ -1,0 +1,71 @@
+{% extends "site_base.html" %}
+
+{% block head_title %}Corpus set{% endblock %}
+
+{% block body_class %}corpora{% endblock %}
+
+{% block body_base %}
+  <section class="hero">
+    <div class="container">
+      <h1>Corpus set</h1>
+    </div>
+  </section>
+
+  <section class="main">
+    <div class="container" id="corpora" data-status-url="{% url 'corpora_status' %}" data-served="{{ served }}" data-pending="{{ pending|yesno:'1,0' }}">
+      {% if direct %}
+        <p class="lead">This address serves <b>{{ served_name }}</b> directly. The front door (port 8000) serves <b>{{ front_name }}</b>.</p>
+      {% else %}
+        <p class="lead">This viewer serves <b>{{ front_name }}</b>.</p>
+      {% endif %}
+      <dl>
+        {% for key, s in sets.items %}
+          <dt>{{ s.name }}{% if key == front %} <small>(serving)</small>{% elif key not in available %} <small>(not running on this machine)</small>{% endif %}</dt>
+          <dd>{{ s.what }}</dd>
+        {% endfor %}
+      </dl>
+      {% if enabled %}
+        {% if other %}
+        <form method="post" action="{% url 'corpora_switch' %}" id="switch-form">
+          {% csrf_token %}
+          <input type="hidden" name="set" value="{{ other }}">
+          <button type="submit" class="btn btn-primary" id="switch-button" {% if pending or not agent_alive %}disabled{% endif %}>
+            Switch to {{ other_name }}
+          </button>
+        </form>
+        {% else %}
+        <p>Only one corpus set is running on this machine, so there is nothing to switch to.</p>
+        {% endif %}
+        <p id="switch-status" class="mt-3">
+          {% if not agent_alive %}
+            The host's switch agent is not running, so a switch cannot be made from here. On the host:
+            <code>bash scripts/switch-agent.sh</code> (bootstrap.sh starts it).
+          {% elif pending %}
+            {{ status.message|default:"Request sent; waiting for the host to pick it up." }}
+          {% elif status.state %}
+            Last switch: {{ status.message }} ({{ status.time }}).
+          {% elif other %}
+            Both sets are running; a switch moves the front door to the other one in about a second, and this page reloads when it is done. The library list refreshes itself.
+          {% endif %}
+        </p>
+      {% else %}
+        <p>Switching corpus sets is turned off on this viewer.</p>
+      {% endif %}
+    </div>
+  </section>
+  <script>
+  (function () {
+    var el = document.getElementById("corpora");
+    if (!el || el.dataset.pending !== "1") return;
+    var served = el.dataset.served, url = el.dataset.statusUrl, out = document.getElementById("switch-status");
+    function poll() {
+      fetch(url, {cache: "no-store"}).then(function (r) { return r.json(); }).then(function (s) {
+        if (s.served !== served || !s.pending) { location.reload(); return; }
+        if (s.status && s.status.message) out.textContent = s.status.message;
+        setTimeout(poll, 2000);
+      }).catch(function () { out.textContent = "Waiting for the front door; this page reloads when the switch is done."; setTimeout(poll, 2000); });
+    }
+    setTimeout(poll, 2000);
+  })();
+  </script>
+{% endblock %}

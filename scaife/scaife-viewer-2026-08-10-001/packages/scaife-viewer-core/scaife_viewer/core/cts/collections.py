@@ -197,6 +197,9 @@ class Text(Collection):
             "lat": "Latin",
             "heb": "Hebrew",
             "fa": "Farsi",
+            "ara": "Arabic",
+            "per": "Persian",
+            "syc": "Syriac",
             "eng": "English",
             "ger": "German",
             "fre": "French",
@@ -204,7 +207,8 @@ class Text(Collection):
 
     @property
     def rtl(self):
-        return self.lang in {"heb", "fa"}
+        # local change: Arabic, Persian (ISO 639-2) and Syriac are right-to-left too
+        return self.lang in {"heb", "fa", "ara", "arc", "per", "syc"}
 
     def versions(self):
         for edition in self.metadata.editions():

@@ -29,6 +29,10 @@ def collection(urn: str) -> Collection:
         metadata = TextInventory.load().metadata[urn]
     except UnknownCollection:
         raise CollectionDoesNotExist(f"{urn} does not exist")
+    except (ValueError, IndexError) as e:
+        # MyCapytain parses the key itself (metadata.py get_object) and refuses a string that
+        # is not a CTS URN this way; the same InvalidURN as cts.URN() raises for it.
+        raise InvalidURN(f"{urn!r} is not a CTS URN") from e
     return resolve_collection(metadata.TYPE_URI)(URN(urn), metadata)
 
 

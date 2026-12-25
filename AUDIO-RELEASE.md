@@ -17,7 +17,9 @@ with the commands below (`gh` 2.87.3). What was measured:
   (156 MB in 6 s, checksum OK, unzipped tree identical to the copy staged
   by hand) and Bion (checksum OK, staged, ingested with 0 missing and 0
   extra, and a clip served by the viewer was byte-identical to the file in
-  the zip). The other 13 zips have not been downloaded back.
+  the zip). All 15 were downloaded back on Linux on 2026-12-24 with
+  `fetch-audio.sh all` (4.3 GB in 7.5 min, every checksum OK) and ingested
+  (README "Audio").
 - `gh release download` and the web-UI route are untested.
 
 ## What a release is, and why it fits
@@ -101,8 +103,12 @@ without writing to the database: every clip maps to a work (0 skipped), no
 clip points at a line the TEI lacks (0 extra), and the totals are those of
 `AUDIO-PROPOSAL.md` Appendix A.2 (65,173 TEI lines, 65,051 clips, 122
 lines without audio: Theocritus 100, Quintus 21, Callimachus *Delos* 1).
-Only Hesiod has been through a real ingest; the other 14 packages have not
-been unzipped, ingested or played here.
+All 15 have been through a real ingest (2026-12-24, on the clones of that
+day): 65,073 clips with the bundled sample, 121 lines without audio
+(Theocritus 100, Quintus 20, Callimachus *Delos* 1) and one extra clip
+(Aratus), the TEI having moved a little since Appendix A.2. Clips of the
+Odyssey, Hesiod, Apollonius, Nonnus and Theocritus served by the viewer were
+byte-identical to the staged files; Hesiod has been played in the reader.
 
 ## Creating the release
 
@@ -230,8 +236,9 @@ run leaves nothing half-staged. `SCAIFE_AUDIO_SOURCES` changes the
 destination and `SCAIFE_AUDIO_RELEASE` the tag (default `audio-v1`).
 Tested on macOS with bash 3.2 on 2026-10-01: one package fetched into a
 scratch folder (tree identical to the source zip), the re-run skip, an
-unknown name, a folder with no manifest and a missing release tag. The
-checksum-mismatch and interrupted-run paths, and Linux, are untested.
+unknown name, a folder with no manifest and a missing release tag. Tested on
+Linux (Fedora, bash 5) on 2026-12-24 with `all`: 15 packages, every checksum
+OK. The checksum-mismatch and interrupted-run paths are untested.
 
 The script does the following by hand. Every asset is at
 `https://github.com/<REPO>/releases/download/<TAG>/<filename>`, with no

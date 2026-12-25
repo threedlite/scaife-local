@@ -14,6 +14,8 @@ from django.urls import resolve
 from sv_pdl.localaudio.views import audio_clip as local_audio_clip
 from sv_pdl.localaudio.views import audio_json as local_audio_json
 from sv_pdl.localcomm.views import commentaries_json as local_commentaries_json
+from sv_pdl.localpdf.views import pdf as local_pdf
+from sv_pdl.localpdf.views import status as local_pdf_status
 from sv_pdl.localdict.views import dictionaries_json as local_dictionaries_json
 from sv_pdl.localdict.views import dictionary_entries as local_dictionary_entries
 from sv_pdl.views import morpheus_local
@@ -49,6 +51,14 @@ class UrlWiringTests(SimpleTestCase):
             local_audio_clip,
         )
 
+    def test_pdf_routes_use_local_views(self):
+        left = "urn:cts:greekLit:tlg0554.tlg001.perseus-grc1"
+        right = "urn:cts:greekLit:tlg0554.tlg001.kit-eng1-high"
+        self.assertIs(resolve(f"/library/pdf/{left}/").func, local_pdf)
+        self.assertIs(resolve(f"/library/pdf/{left}/with/{right}/").func, local_pdf)
+        self.assertIs(resolve(f"/library/pdf/{left}/status/").func, local_pdf_status)
+        self.assertIs(resolve(f"/library/pdf/{left}/with/{right}/status/").func, local_pdf_status)
+
     def test_morpheus_route_uses_local_view(self):
         self.assertIs(resolve("/morpheus/").func, morpheus_local)
 
@@ -62,6 +72,7 @@ class UrlWiringTests(SimpleTestCase):
 class InstalledAppsTests(SimpleTestCase):
     def test_local_apps_installed(self):
         self.assertIn("sv_pdl.localaudio", settings.INSTALLED_APPS)
+        self.assertIn("sv_pdl.localpdf", settings.INSTALLED_APPS)
         self.assertIn("sv_pdl.localcomm", settings.INSTALLED_APPS)
         self.assertIn("sv_pdl.localdict", settings.INSTALLED_APPS)
 

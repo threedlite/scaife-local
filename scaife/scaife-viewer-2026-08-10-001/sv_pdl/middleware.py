@@ -6,11 +6,12 @@ from functools import lru_cache
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured, MiddlewareNotUsed
 from django.core.handlers.exception import convert_exception_to_response
-from django.http import HttpResponse
+from django.http import Http404, HttpResponse
 from django.urls import get_resolver
 from django.utils.module_loading import import_string
 
 from django_ratelimit.core import get_usage
+from scaife_viewer.core.cts.exceptions import InvalidURN
 
 
 request_logger = logging.getLogger("sv_pdl.request_log")
@@ -151,3 +152,24 @@ class PerRequestMiddleware:
             response = mw_method(request, e)
             if response:
                 return response
+
+
+class InvalidURNMiddleware:
+    """
+    A request whose URN is not a CTS URN is a 404, not a 500.
+
+    The core raises cts.InvalidURN while parsing (scaife_viewer/core/cts/reference.py).
+    The passage view answers it itself; the reader, the CTS API and the vector view build
+    the URN before their own try/except and let it through, and Django would answer 500.
+    """
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        return self.get_response(request)
+
+    def process_exception(self, request, exception):
+        if isinstance(exception, InvalidURN):
+            raise Http404(str(exception))
+        return None

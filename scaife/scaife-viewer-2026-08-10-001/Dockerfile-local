@@ -3,7 +3,8 @@
 # The upstream image is built first (see bootstrap.sh) and tagged
 # scaife-viewer-base:latest, then this Dockerfile adds:
 #   1. a non-root `scaife` user (chown of /opt/scaife-viewer + /sv-data)
-#   2. iptables + su-exec, and a launcher (`entrypoint-locked.sh`) that:
+#   2. iptables + su-exec, poppler-utils (pdftotext: the PDF build measures each finished
+#      book's ink against the printer's margins, sv_pdl/localpdf/build.py), and a launcher (`entrypoint-locked.sh`) that:
 #        - sets outbound firewall rules blocking non-Docker traffic
 #        - then drops privileges to `scaife` and execs the standard entrypoint
 #
@@ -17,7 +18,7 @@ ARG UPSTREAM_TAG=scaife-viewer-base:latest
 FROM ${UPSTREAM_TAG}
 
 USER root
-RUN apk add --no-cache iptables su-exec \
+RUN apk add --no-cache iptables su-exec poppler-utils \
  && adduser -D -u 1000 -H -h /opt/scaife-viewer scaife \
  && mkdir -p /sv-data \
  && chown -R scaife:scaife /opt/scaife-viewer /sv-data

@@ -165,6 +165,36 @@
         </tbody>
       </table>
 
+      <h2>Fonts and tools — PDF export</h2>
+      <p>
+        The facing-page PDF export (<code>sv_pdl/localpdf</code>) typesets with
+        Typst and embeds subsets of two fonts. Both are fetched by
+        <code>scripts/fetch-data.sh</code> as pinned releases and mounted
+        read-only; nothing is bundled in the image.
+      </p>
+      <table class="table">
+        <thead>
+          <tr><th>Component</th><th>License</th><th>Source</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Typst 0.15.1 (typesetter, static binary)</td>
+            <td>Apache License 2.0</td>
+            <td><code>typst/typst</code></td>
+          </tr>
+          <tr>
+            <td>Gentium Plus 6.200 (Greek, Latin and English text)</td>
+            <td>SIL Open Font License 1.1</td>
+            <td>SIL International, <code>software.sil.org/gentium</code></td>
+          </tr>
+          <tr>
+            <td>Amiri 1.003 (Arabic text)</td>
+            <td>SIL Open Font License 1.1</td>
+            <td><code>aliftype/amiri</code></td>
+          </tr>
+        </tbody>
+      </table>
+
       <h2>Data — commentaries</h2>
       <p>
         All commentary content is under <strong>MIT</strong>, from the

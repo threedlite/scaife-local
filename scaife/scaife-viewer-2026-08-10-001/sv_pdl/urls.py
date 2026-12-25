@@ -24,6 +24,12 @@ from .localaudio.views import audio_json as local_audio_json
 from .localcomm.views import commentaries_json as local_commentaries_json
 from .localdict.views import dictionaries_json as local_dictionaries_json
 from .localdict.views import dictionary_entries as local_dictionary_entries
+from .localcorpora.views import corpora as local_corpora
+from .localcorpora.views import library_info as local_library_info
+from .localcorpora.views import status as local_corpora_status
+from .localcorpora.views import switch as local_corpora_switch
+from .localpdf.views import pdf as local_pdf
+from .localpdf.views import status as local_pdf_status
 from .views import (
     search_json,  # moved from scaife_viewer.core for easier debugging
 )
@@ -79,6 +85,12 @@ api_patterns = (
         path("library/audio/<str:urn>/json/", local_audio_json, name="audio"),
         path("library/commentaries/<str:urn>/json/", local_commentaries_json, name="commentaries"),
         path("library/dictionaries/json/", local_dictionaries_json, name="dictionaries"),
+        # Facing-page PDF of a whole work (sv_pdl/localpdf). Declared before the generic
+        # library/<urn>/ routes so "pdf" is never parsed as a URN.
+        path("library/pdf/<str:left_urn>/with/<str:right_urn>/status/", local_pdf_status, name="pdf_pair_status"),
+        path("library/pdf/<str:left_urn>/with/<str:right_urn>/", local_pdf, name="pdf_pair"),
+        path("library/pdf/<str:left_urn>/status/", local_pdf_status, name="pdf_single_status"),
+        path("library/pdf/<str:left_urn>/", local_pdf, name="pdf_single"),
         path(
             "library/dictionaries/<str:slug>/entries/",
             local_dictionary_entries,
@@ -108,6 +120,13 @@ api_patterns = (
 site_patterns = [
     path("", home, name="home"),
     path("about/", about, name="about"),
+    # Which corpus set the viewer serves, and the toggle to the other (sv_pdl/localcorpora; README "Corpus sets").
+    path("corpora/", local_corpora, name="corpora"),
+    path("corpora/status/", local_corpora_status, name="corpora_status"),
+    path("corpora/switch/", local_corpora_switch, name="corpora_switch"),
+    # The library's api_version with the switch generation added, ahead of scaife_viewer.core's constant
+    # one (api_patterns below), so the reader drops its cached library list when the front door moves.
+    path("library/json/info", local_library_info, name="library_info"),
     path("admin/", admin.site.urls),
     path("account/", include("account.urls")),
     path("api/docs/", swagger_ui, name="swagger_ui"),

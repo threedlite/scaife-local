@@ -47,20 +47,32 @@ DATABASES = {
 # sv_pdl/localcomm/models.py.
 DEFAULT_AUTO_FIELD = "django.db.models.AutoField"
 
-ALLOWED_HOSTS = [
-    "127.0.0.1",
-    "localhost",
-    "scaife.perseus.org",
-    "scaife-dev.perseus.org",
-]
+LOOPBACK_BINDS = ("", "127.0.0.1", "localhost", "::1")
+
+
+def allowed_hosts(base, bind, extra):
+    """The host names the viewer answers for (Django refuses the rest with a 400).
+
+    `bind` is the address the stack publishes its ports on (SCAIFE_BIND, passed in by the
+    compose file; 127.0.0.1 unless the operator exposes the stack). Published on the LAN,
+    the machine is reached by names and addresses this file cannot know, so every host is
+    accepted; on loopback only the local names are. `extra` (SV_ALLOWED_HOSTS, comma
+    separated) adds names either way, for a reverse proxy of the operator's own."""
+    hosts = list(base)
+    if bind.strip() not in LOOPBACK_BINDS:
+        hosts.append("*")
+    hosts += [h.strip() for h in extra.split(",") if h.strip()]
+    return hosts
+
+
+ALLOWED_HOSTS = allowed_hosts(
+    ["127.0.0.1", "localhost", "scaife.perseus.org", "scaife-dev.perseus.org"],
+    os.environ.get("SCAIFE_BIND", "127.0.0.1"),
+    os.environ.get("SV_ALLOWED_HOSTS", ""),
+)
 
 if "HEROKU_APP_NAME" in os.environ:
     ALLOWED_HOSTS.append(".herokuapp.com")
-
-extra_hosts = os.environ.get("SV_ALLOWED_HOSTS", "").split(",")
-
-if len(extra_hosts) > 0:
-    ALLOWED_HOSTS = ALLOWED_HOSTS + extra_hosts
 
 # Local time zone for this installation. Choices can be found here:
 # http://en.wikipedia.org/wiki/List_of_tz_zones_by_name
@@ -192,6 +204,7 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "sv_pdl.middleware.RequestLoggingMiddleware",
     "sv_pdl.middleware.RateLimitMiddleware",
+    "sv_pdl.middleware.InvalidURNMiddleware",
     "sv_pdl.middleware.PerRequestMiddleware",
     "django.middleware.cache.FetchFromCacheMiddleware",
 ]
@@ -261,6 +274,7 @@ INSTALLED_APPS = [
     "sv_pdl.localaudio",
     "sv_pdl.localcomm",
     "sv_pdl.localdict",
+    "sv_pdl.localpdf",
     "sv_pdl.reading",
     "sv_pdl.stats",
 ]
@@ -432,6 +446,20 @@ CACHES.update(
         SCAIFE_VIEWER_CORE_RESOLVER_CACHE_LABEL: CTS_RESOLVER_CACHE_KWARGS,
     }
 )
+
+# Facing-page PDF export (sv_pdl/localpdf; README "PDF export"). Typst and the fonts are
+# bind mounts from deps/ (docker-compose.override.local.yml), the cache lives on the
+# writable volume. PDF_SYNC_BYTES: a pair whose two files together are smaller builds
+# inside the request; larger pairs build in the background behind a waiting page.
+PDF_CACHE_DIR = os.environ.get("PDF_CACHE_DIR", "/sv-data/pdf")
+PDF_CACHE_MAX_MB = int(os.environ.get("PDF_CACHE_MAX_MB", "1024"))
+PDF_SYNC_BYTES = int(os.environ.get("PDF_SYNC_BYTES", "1500000"))
+PDF_BUILD_TIMEOUT = int(os.environ.get("PDF_BUILD_TIMEOUT", "1800"))
+PDF_PAGE = os.environ.get("PDF_PAGE", "half-letter")  # half-letter (5.5 × 8.5 in, the print trim size) | a5
+PDF_STANDARD = os.environ.get("PDF_STANDARD", "")    # e.g. a-2b; empty: plain PDF
+PDF_FONT_DIR = os.environ.get("PDF_FONT_DIR", "/opt/fonts")
+PDF_TYPST_BIN = os.environ.get("PDF_TYPST_BIN", "/opt/typst/typst")
+PDF_PDFTOTEXT_BIN = os.environ.get("PDF_PDFTOTEXT_BIN", "pdftotext")   # poppler, in the image (Dockerfile-local): measures each finished book's margins; missing: the report says so
 
 XSL_STYLESHEET_PATH = os.environ.get(
     "XSL_STYLESHEET_PATH", os.path.join(PACKAGE_ROOT, "tei.xsl")

@@ -185,7 +185,11 @@
   <!-- edition -->
 
   <!-- <xsl:include href="edition.xsl" />   -->
-  <xsl:template match="t:div[@type = 'edition']">
+  <!-- the edition container: the division typed edition, or a top division of the body of any other type
+       (commentary, scholia …) whose n is the edition's CTS URN: the cited text is inside it, as the
+       library resolves it, so the reader and the PDF export show it; a typed top division without the
+       URN (apparatus, praefatio, an editor's commentary beside the edition) stays out, below -->
+  <xsl:template match="t:div[@type = 'edition'] | t:body/t:div[not(@type = 'edition') and not(@type = 'translation') and not(@type = 'textpart') and starts-with(@n, 'urn:cts:')]">
     <div id="edition">
       <xsl:attribute name="class">
         <xsl:text>edition lang_</xsl:text>
@@ -208,6 +212,12 @@
           </xsl:for-each>
           <xsl:value-of select="@n" />
         </xsl:attribute>
+      </xsl:if>
+      <xsl:if test="@corresp">
+        <xsl:attribute name="corresp"><xsl:value-of select="@corresp"/></xsl:attribute>
+      </xsl:if>
+      <xsl:if test="@xml:lang">
+        <xsl:attribute name="lang"><xsl:value-of select="@xml:lang"/></xsl:attribute>
       </xsl:if>
       <xsl:apply-templates/>
     </xsl:element>
@@ -257,6 +267,9 @@
 
   <xsl:template match="t:p">
     <p>
+      <xsl:if test="@xml:lang">
+        <xsl:attribute name="lang"><xsl:value-of select="@xml:lang"/></xsl:attribute>
+      </xsl:if>
       <xsl:apply-templates/>
     </p>
   </xsl:template>
@@ -284,7 +297,10 @@
           </xsl:element>
         </xsl:when>
         <xsl:when test="py:token_type(.) = 's'">
-          <xsl:text> </xsl:text>
+          <xsl:choose>
+            <xsl:when test="contains(., '&#10;')"><xsl:text>&#10;</xsl:text></xsl:when>   <!-- a line end of the file is kept as one, for the PDF build -->
+            <xsl:otherwise><xsl:text> </xsl:text></xsl:otherwise>
+          </xsl:choose>
         </xsl:when>
       </xsl:choose>
     </xsl:for-each>
@@ -304,6 +320,13 @@
     </a>
   </xsl:template>
 
+  <!-- an edition's line break: nothing when it falls inside a word (break="no"); in prose a newline, which the
+       reader shows as a space and the PDF build reads as the printed line end it is (a word broken there with a
+       hyphen is joined); inside a verse line, a line group or a heading a line break -->
+  <xsl:template match="t:lb[@break='no']" priority="2"/>
+  <xsl:template match="t:lb[not(ancestor::t:l or ancestor::t:lg or ancestor::t:head)]" priority="1">
+    <xsl:text>&#10;</xsl:text>
+  </xsl:template>
   <xsl:template match="t:lb">
     <br/>
   </xsl:template>
@@ -345,7 +368,27 @@
     </span>
   </xsl:template>
 
+  <!-- text the encoder tagged as another language (an editor's Latin ascription or note): the tag is kept
+       as `lang`, so the PDF export knows no translation is owed for it -->
+  <xsl:template match="t:foreign">
+    <span class="foreign">
+      <xsl:if test="@xml:lang">
+        <xsl:attribute name="lang"><xsl:value-of select="@xml:lang"/></xsl:attribute>
+      </xsl:if>
+      <xsl:apply-templates/>
+    </span>
+  </xsl:template>
+
   <xsl:template match="t:head">
+    <div class="head">
+      <xsl:apply-templates/>
+    </div>
+  </xsl:template>
+
+  <!-- a paragraph or anonymous block holding only a title is the editor's heading over a group
+       (a section's title in capitals, "DE DEMOSTHENE I" over testimonia); the translate_kit reads it
+       as a heading, so the PDF export sets it above the division's first passage on both sides -->
+  <xsl:template match="t:p[t:title and normalize-space(.) = normalize-space(t:title)] | t:ab[t:title and normalize-space(.) = normalize-space(t:title)]" priority="2">
     <div class="head">
       <xsl:apply-templates/>
     </div>
@@ -413,6 +456,11 @@
     <span class="unclear"><xsl:value-of select="." /></span>
   </xsl:template>
 
+  <!-- text the edition's editor struck out: braces, the Leiden sign for an editor's deletion (supplied text has the brackets) -->
+  <xsl:template match="t:del">
+    <span class="del"><xsl:text>{</xsl:text><xsl:apply-templates/><xsl:text>}</xsl:text></span>
+  </xsl:template>
+
   <!-- <xsl:include href="translation.xsl" /> -->
 
   <xsl:template match="//t:div[@type = 'translation']">
@@ -442,6 +490,6 @@
   <xsl:template match="//t:facsimile" />
 
   <!-- <xsl:include href="text.xsl" /> -->
-  <xsl:template match="t:div[not(@type = 'edition') and not(@type = 'translation') and not(@type= 'textpart')]" />
+  <xsl:template match="t:div[not(@type = 'edition') and not(@type = 'translation') and not(@type= 'textpart') and not(parent::t:body and starts-with(@n, 'urn:cts:'))]" />
 
 </xsl:stylesheet>

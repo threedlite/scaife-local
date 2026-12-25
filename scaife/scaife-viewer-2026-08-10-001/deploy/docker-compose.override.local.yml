@@ -1,5 +1,6 @@
 # Local override for docker-compose.yml — uses your local Perseus corpora
-# instead of fetching tarballs from GitHub.
+# instead of fetching tarballs from GitHub, and serves both corpus sets at
+# once behind one front door (README "Corpus sets").
 #
 # NOTE ON NETWORK ISOLATION: `networks.default.internal: true` blocks all
 # egress, which is the strongest offline guarantee, BUT on Docker Desktop
@@ -16,9 +17,14 @@
 #   SCAIFE_REPO_ROOT     — this repo's root on the host (auto-derived from
 #                          bootstrap.sh's location).
 #   SCAIFE_DATA_SOURCES  — where PerseusDL/canonical-{greekLit,latinLit,
-#                          pdlrefwk} are cloned on the host. Defaults to
+#                          pdlrefwk} are cloned on the host, plus the optional
+#                          First1KGreek and pta_data clones. Defaults to
 #                          $HOME/git/classicsviewer/data-sources.
-# You can also run `docker compose` directly if you export those two vars
+#   SCAIFE_OGA_CORPORA   — the OGA corpus set (a data-sources-shaped directory,
+#                          README "Corpus sets"); its viewer runs only under the
+#                          compose profile `oga`, which bootstrap.sh turns on
+#                          when the set exists.
+# You can also run `docker compose` directly if you export those vars
 # yourself first — nothing here is hardcoded to a specific home directory.
 #
 # Usage:
@@ -26,6 +32,69 @@
 #     -f deploy/docker-compose.yml \
 #     -f deploy/docker-compose.override.local.yml \
 #     up --build
+#
+# Two viewers, one front door. `scaife-viewer` serves the live clones and
+# `scaife-viewer-oga` the OGA snapshot, each with its own ATLAS database,
+# search index and CTS directory (/sv-data/cts, /sv-data/cts-oga: the PDF
+# cache keys a book by its texts' paths, so the two sets never share a book),
+# each on its own loopback port (8001, 8002). `scaife-front` (nginx) is what
+# port 8000 is: it forwards to the set named in sv-data/switch/served.conf,
+# which scripts/switch-corpora.sh rewrites and reloads, so a switch takes a
+# second and nothing is rebuilt. The second viewer costs about 650 MB of
+# memory; Postgres and OpenSearch are shared.
+
+# What both viewers share. YAML anchors (compose reads them; `x-` keys are ignored).
+x-viewer-common: &viewer-common
+  # Build the thin hardening layer (non-root user + chown + iptables +
+  # su-exec) that sits on top of the untouched upstream Dockerfile.
+  # bootstrap.sh builds the upstream image as `scaife-viewer-base:latest`.
+  build:
+    context: ../
+    dockerfile: Dockerfile-local
+  # Start as root with NET_ADMIN so the launcher can install iptables
+  # OUTPUT rules that reject non-Docker traffic. Immediately after,
+  # entrypoint-locked.sh drops privileges to the `scaife` user (UID 1000)
+  # and execs the standard entrypoint. gunicorn itself runs as scaife.
+  user: "0"
+  cap_add:
+    - NET_ADMIN
+  entrypoint: /entrypoint-locked.sh
+  command: gunicorn --bind 0.0.0.0:8000 sv_pdl.wsgi:application
+  env_file: .env
+  # Defense-in-depth: even if some legacy code path tries to reach a Perseus
+  # remote, the DNS entry resolves to loopback and the call fails fast.
+  extra_hosts:
+    - "atlas.perseus.tufts.edu:127.0.0.1"
+    - "services.perseids.org:127.0.0.1"
+    - "morph.perseus.org:127.0.0.1"
+    - "vocab.perseus.org:127.0.0.1"
+    - "chs-homer-proxy.herokuapp.com:127.0.0.1"
+    - "scaife-cts-dev.perseus.org:127.0.0.1"
+  # Up when the front page answers. The first boot of a set indexes the whole
+  # corpus before gunicorn listens (10-20 min here, hours on a slow machine with
+  # one indexing worker), hence the long start period: failures inside it do
+  # not count, a success inside it does, so a healthy start costs nothing, and
+  # the OGA viewer, which waits for this one to be healthy, is never left
+  # uncreated by a slow first boot.
+  healthcheck:
+    test: ["CMD-SHELL", "curl -fs -o /dev/null http://localhost:8000/ || exit 1"]
+    interval: 15s
+    timeout: 10s
+    retries: 8
+    start_period: 6h
+
+x-viewer-env: &viewer-env
+  CTS_RESOLVER: local
+  CONTENT_MANIFEST_PATH: /opt/scaife-viewer/src/data/content-manifests/local.yaml
+  # Point the local /morpheus/ view at our in-cluster Perseids service
+  # instead of services.perseids.org. See sv_pdl/views.py override.
+  MORPHEUS_LOCAL_URL: http://morpheus:1500
+  # The address the stack publishes its ports on. Bound to the LAN the viewer accepts any
+  # host name, on loopback only the local ones (sv_pdl/settings.py allowed_hosts);
+  # SV_ALLOWED_HOSTS adds names, for a reverse proxy of your own.
+  SCAIFE_BIND: ${SCAIFE_BIND:-127.0.0.1}
+  SV_ALLOWED_HOSTS: ${SV_ALLOWED_HOSTS:-}
+
 services:
   morpheus:
     # Local Perseids Morpheus (C, MPL-2.0) + Ruby wrapper (MIT).
@@ -43,31 +112,30 @@ services:
       retries: 3
       start_period: 15s
 
+  # The front door: port 8000. nginx forwards every request to the viewer
+  # named in sv-data/switch/served.conf (`set $served scaife-viewer:8000;`),
+  # resolving the name on each request through Docker's DNS, so a viewer
+  # restarted by the kit's refresh is found again at its new address and a
+  # switch is `nginx -s reload` (scripts/switch-corpora.sh).
+  scaife-front:
+    image: nginx:1.28-alpine
+    container_name: scaife-front
+    ports:
+      # Bind to loopback by default so LAN peers can't hit the app / DB / ES.
+      # Override with e.g. SCAIFE_BIND=0.0.0.0 to expose on the LAN.
+      - ${SCAIFE_BIND:-127.0.0.1}:${SCAIFE_VIEWER_PORT:-8000}:8000
+    depends_on:
+      scaife-viewer:
+        condition: service_started
+    volumes:
+      - ${SCAIFE_REPO_ROOT}/scaife/scaife-viewer-2026-08-10-001/deploy/front.conf:/etc/nginx/conf.d/default.conf:ro
+      - ${SCAIFE_REPO_ROOT}/sv-data/switch:/sv-data/switch:ro
+
+  # The live clones (README "Corpus sets": set `clones`).
   scaife-viewer:
-    # Build the thin hardening layer (non-root user + chown + iptables +
-    # su-exec) that sits on top of the untouched upstream Dockerfile.
-    # bootstrap.sh builds the upstream image as `scaife-viewer-base:latest`.
-    build:
-      context: ../
-      dockerfile: Dockerfile-local
-    # Start as root with NET_ADMIN so the launcher can install iptables
-    # OUTPUT rules that reject non-Docker traffic. Immediately after,
-    # entrypoint-locked.sh drops privileges to the `scaife` user (UID 1000)
-    # and execs the standard entrypoint. gunicorn itself runs as scaife.
-    user: "0"
-    cap_add:
-      - NET_ADMIN
-    entrypoint: /entrypoint-locked.sh
-    command: gunicorn --bind 0.0.0.0:8000 sv_pdl.wsgi:application
-    # Defense-in-depth: even if some legacy code path tries to reach a Perseus
-    # remote, the DNS entry resolves to loopback and the call fails fast.
-    extra_hosts:
-      - "atlas.perseus.tufts.edu:127.0.0.1"
-      - "services.perseids.org:127.0.0.1"
-      - "morph.perseus.org:127.0.0.1"
-      - "vocab.perseus.org:127.0.0.1"
-      - "chs-homer-proxy.herokuapp.com:127.0.0.1"
-      - "scaife-cts-dev.perseus.org:127.0.0.1"
+    <<: *viewer-common
+    ports: !override
+      - 127.0.0.1:${SCAIFE_CLONES_PORT:-8001}:8000
     depends_on:
       morpheus:
         condition: service_started
@@ -76,13 +144,11 @@ services:
       sv-opensearch:
         condition: service_healthy
     environment:
-      CTS_RESOLVER: local
+      <<: *viewer-env
       CTS_LOCAL_DATA_PATH: /sv-data/cts
-      CONTENT_MANIFEST_PATH: /opt/scaife-viewer/src/data/content-manifests/local.yaml
+      # One ATLAS database + sentinel set and one search index per corpus set.
       ATLAS_DATA_DIR: /sv-data/atlas
-      # Point the local /morpheus/ view at our in-cluster Perseids service
-      # instead of services.perseids.org. See sv_pdl/views.py override.
-      MORPHEUS_LOCAL_URL: http://morpheus:1500
+      OPENSEARCH_INDEX_NAME: scaife-viewer
     volumes:
       # Writable working dir for sentinels, atlas DB, and the CTS parent
       # (contains the .scaife-viewer.json stubs staged by bootstrap.sh).
@@ -93,6 +159,21 @@ services:
       - ${SCAIFE_DATA_SOURCES}/canonical-greekLit/data:/sv-data/cts/PerseusDL-canonical-greekLit-local/data:ro
       - ${SCAIFE_DATA_SOURCES}/canonical-latinLit/data:/sv-data/cts/PerseusDL-canonical-latinLit-local/data:ro
       - ${SCAIFE_DATA_SOURCES}/canonical-pdlrefwk/data:/sv-data/cts/PerseusDL-canonical-pdlrefwk-local/data:ro
+      # Two more CTS corpora, cloned beside the Perseus ones (First1K Greek,
+      # CC BY-SA 4.0; Patristic Text Archive, CC BY-SA 4.0). The local
+      # resolver serves every folder under /sv-data/cts that has a data/
+      # directory; an empty directory simply means no texts from that corpus.
+      - ${SCAIFE_DATA_SOURCES}/First1KGreek/data:/sv-data/cts/OpenGreekAndLatin-First1KGreek-local/data:ro
+      - ${SCAIFE_DATA_SOURCES}/pta_data/data:/sv-data/cts/PatristicTextArchive-pta_data-local/data:ro
+      # Texts the translate_kit exports when a source has no CTS edition of its
+      # own (the kit builds the edition and its translation side by side, e.g.
+      # Ibn Khaldun's Muqaddimah from Arabic Wikisource, urn:cts:arabicLit:).
+      - ${SCAIFE_DATA_SOURCES}/kit-texts/data:/sv-data/cts/translate_kit-kit-texts-local/data:ro
+      # The content manifest the entrypoint hashes and /content-manifest/ serves.
+      # Mounted from the host so an edit (a corpus added) takes effect on the
+      # next container start without rebuilding the image; bootstrap.sh stores
+      # this same file's hash so the entrypoint never tries to fetch tarballs.
+      - ${SCAIFE_REPO_ROOT}/scaife/scaife-viewer-2026-08-10-001/data/content-manifests/local.yaml:/opt/scaife-viewer/src/data/content-manifests/local.yaml:ro
       # Lexica repo (LSJ + Lewis & Short TEI, CC BY-SA 4.0) for dictionary ingest.
       - ${SCAIFE_REPO_ROOT}/deps/lexica:/host-lexica:ro
       # Open-Commentaries markdown sources (MIT) for commentary ingest.
@@ -104,3 +185,52 @@ services:
       # Sample audio package tracked in this repo (Homeric Hymn 27 to
       # Artemis, 22 clips) so a fresh clone can demo the feature.
       - ${SCAIFE_REPO_ROOT}/audio-samples:/host-audio-samples:ro
+      # Facing-page PDF export (sv_pdl/localpdf): the Typst binary for this
+      # machine's architecture and the fonts, both fetched into deps/ by
+      # scripts/fetch-data.sh (pinned releases, sha256-checked). Built PDFs
+      # go to /sv-data/pdf on the writable volume above.
+      - ${SCAIFE_REPO_ROOT}/deps/typst/bin:/opt/typst:ro
+      - ${SCAIFE_REPO_ROOT}/deps/fonts:/opt/fonts:ro
+
+  # The OGA snapshot (set `oga`): the same image and services, the three Greek
+  # corpora from SCAIFE_OGA_CORPORA under /sv-data/cts-oga, its own ATLAS
+  # directory and index. It starts once the clones viewer is healthy: the two
+  # share Postgres, and the migrations and the dictionary, commentary and
+  # audio ingests of a first boot must not run twice at once.
+  scaife-viewer-oga:
+    <<: *viewer-common
+    container_name: scaife-viewer-oga
+    profiles: ["oga"]
+    ports:
+      - 127.0.0.1:${SCAIFE_OGA_PORT:-8002}:8000
+    depends_on:
+      morpheus:
+        condition: service_started
+      sv-postgres:
+        condition: service_healthy
+      sv-opensearch:
+        condition: service_healthy
+      scaife-viewer:
+        condition: service_healthy
+    environment:
+      <<: *viewer-env
+      CTS_LOCAL_DATA_PATH: /sv-data/cts-oga
+      ATLAS_DATA_DIR: /sv-data/atlas-oga
+      OPENSEARCH_INDEX_NAME: scaife-viewer-oga
+      # The dictionary ingest reads the reference works from this set's CTS directory.
+      PDLREFWK_DATA_PATH: /sv-data/cts-oga/PerseusDL-canonical-pdlrefwk-local/data
+    volumes:
+      - ${SCAIFE_REPO_ROOT}/sv-data:/sv-data
+      - ${SCAIFE_OGA_CORPORA}/canonical-greekLit/data:/sv-data/cts-oga/PerseusDL-canonical-greekLit-local/data:ro
+      - ${SCAIFE_OGA_CORPORA}/canonical-latinLit/data:/sv-data/cts-oga/PerseusDL-canonical-latinLit-local/data:ro
+      - ${SCAIFE_OGA_CORPORA}/canonical-pdlrefwk/data:/sv-data/cts-oga/PerseusDL-canonical-pdlrefwk-local/data:ro
+      - ${SCAIFE_OGA_CORPORA}/First1KGreek/data:/sv-data/cts-oga/OpenGreekAndLatin-First1KGreek-local/data:ro
+      - ${SCAIFE_OGA_CORPORA}/pta_data/data:/sv-data/cts-oga/PatristicTextArchive-pta_data-local/data:ro
+      - ${SCAIFE_OGA_CORPORA}/kit-texts/data:/sv-data/cts-oga/translate_kit-kit-texts-local/data:ro
+      - ${SCAIFE_REPO_ROOT}/scaife/scaife-viewer-2026-08-10-001/data/content-manifests/local.yaml:/opt/scaife-viewer/src/data/content-manifests/local.yaml:ro
+      - ${SCAIFE_REPO_ROOT}/deps/lexica:/host-lexica:ro
+      - ${SCAIFE_REPO_ROOT}/deps:/host-commentaries:ro
+      - ${SCAIFE_AUDIO_SOURCES}:/host-audio:ro
+      - ${SCAIFE_REPO_ROOT}/audio-samples:/host-audio-samples:ro
+      - ${SCAIFE_REPO_ROOT}/deps/typst/bin:/opt/typst:ro
+      - ${SCAIFE_REPO_ROOT}/deps/fonts:/opt/fonts:ro

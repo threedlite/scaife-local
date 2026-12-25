@@ -7,6 +7,9 @@
 $fa-font-path: "//netdna.bootstrapcdn.com/font-awesome/4.7.0/fonts";
 
 $perseus-red: #B45141;
+// The plain block that stands where the Perseus running man stood (header and home page): the
+// average colour of that image's opaque pixels, so the page keeps its weight without the mark.
+$brand-mark: #cd938a;
 $perseus-red-lighter: lighten($perseus-red, 30%);
 $highlight-color: #FEA;
 $highlight-color-lighter: lighten($highlight-color, 12%);

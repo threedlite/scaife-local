@@ -10,3 +10,15 @@ PerseusDL/canonical-pdlrefwk:
   ref: local
   sha: local
   tarball_url: local
+OpenGreekAndLatin/First1KGreek:
+  ref: local
+  sha: local
+  tarball_url: local
+PatristicTextArchive/pta_data:
+  ref: local
+  sha: local
+  tarball_url: local
+translate_kit/kit-texts:
+  ref: local
+  sha: local
+  tarball_url: local

@@ -1,6 +1,7 @@
 body.home {
   section.home-hero {
-    background-image: url(../images/perseus_running_man.png);
+    // a plain block of the running man's average shade, sized and placed as the image was
+    background-image: linear-gradient($brand-mark, $brand-mark);
     background-repeat: no-repeat;
     background-color: $gray-800;
     color: $white;

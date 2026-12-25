@@ -138,3 +138,17 @@ The Django and graphene pins are deliberately left as upstream set them.
 Vendoring is step W1 and is meant to be behaviour-preserving; relaxing those
 pins is W2 onward — planned in `DJANGO-3.2-PLAN.md` — and is gated on the
 golden-file suites in `sv_pdl/tests/`.
+
+## Local changes since vendoring
+
+Behaviour-preserving vendoring (W1) is the baseline; these later edits are the
+divergences from upstream, each with a test in `sv_pdl/tests/`:
+
+- `scaife_viewer/core/indexer.py`: a passage whose text cannot be extracted is
+  logged and skipped instead of aborting the run (`test_indexer_skip.py`);
+  `--urn-prefix` indexes one edition, work, text group or namespace and
+  deletes the passages previously indexed under it (`test_indexer_prefix.py`).
+  README section 8.
+- `scaife_viewer/core/cts/collections.py`: `Text.rtl` includes Arabic,
+  Aramaic, Persian and Syriac; `Text.human_lang` names them (`test_rtl.py`).
+  README section 8.

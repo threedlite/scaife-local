@@ -30,7 +30,10 @@
           <div class="row">
             <div class="col pr-0">
               <a class="navbar-brand" href="{% url "home" %}">
-                <img src="{% webpack_static 'images/perseus_running_man_small.png' %}" style="margin: 0;">
+                {# Upstream shows the Perseus running man here. This fork has departed from the #}
+                {# Scaife Viewer site, so a plain block of the image's average shade stands in #}
+                {# its place (README, "Changes made to the upstream app", 17). #}
+                <span class="brand-mark" aria-hidden="true"></span>
               </a>
             </div>
             <div class="col pl-0">
@@ -54,6 +57,7 @@
                 {% block nav_items %}
                   <li class="nav-item"><a class="nav-link" href="{% url 'library' %}">Browse Library</a></li>
                   <li class="nav-item"><a class="nav-link" href="{% url 'search' %}">Text Search</a></li>
+                  <li class="nav-item"><a class="nav-link" href="{% url 'corpora' %}">Corpus set</a></li>
                 {% endblock %}
               </ul>
             {% endblock %}

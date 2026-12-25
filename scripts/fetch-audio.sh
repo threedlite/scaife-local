@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Fetch line-level audio packages from the GitHub release and stage them
 # where bootstrap.sh and `ingest_audio` expect them:
-#   data-sources/audio/<package>/        (or $SCAIFE_AUDIO_SOURCES)
+#   data-sources/audio/<package>/        (or $SCAIFE_AUDIO_SOURCES; $SCAIFE_DATA_SOURCES/audio when the corpora live elsewhere)
 #
 #   bash scripts/fetch-audio.sh hesiod hymns    # named packages
 #   bash scripts/fetch-audio.sh all             # all 15: 4.4 GB to download,
 #                                               # the same again on disk
 #   bash scripts/fetch-audio.sh --list
+#   bash scripts/fetch-audio.sh --where         # the directory the packages go to
 #
 # Opt-in — nothing else calls this. Each zip is checked against the
 # release's SHA256SUMS before it is unpacked, and the matching manifest
@@ -18,7 +19,7 @@ set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 MANIFESTS="$REPO_ROOT/audio-manifests"
-DEST="${SCAIFE_AUDIO_SOURCES:-$REPO_ROOT/data-sources/audio}"
+DEST="${SCAIFE_AUDIO_SOURCES:-${SCAIFE_DATA_SOURCES:-$REPO_ROOT/data-sources}/audio}"   # where bootstrap.sh mounts /host-audio from
 RELEASE_REPO="${SCAIFE_AUDIO_REPO:-threedlite/scaife-local}"
 RELEASE_TAG="${SCAIFE_AUDIO_RELEASE:-audio-v1}"
 BASE="https://github.com/$RELEASE_REPO/releases/download/$RELEASE_TAG"
@@ -32,7 +33,7 @@ list_packages() {
 }
 
 usage() {
-  echo "usage: bash scripts/fetch-audio.sh <name>... | all | --list"
+  echo "usage: bash scripts/fetch-audio.sh <name>... | all | --list | --where"
   echo
   echo "available packages (short name, then the release asset it fetches):"
   local p
@@ -137,6 +138,10 @@ for arg in "$@"; do
   case "$arg" in
     -h|--help|--list)
       usage
+      exit 0
+      ;;
+    --where)
+      echo "$DEST"
       exit 0
       ;;
     all)

@@ -103,13 +103,22 @@ class Indexer:
         print(f"Applying URN prefix filter: {value}")
         return value
 
-    def prepare_passages(self, urn_prefix=None):
-        if urn_prefix is not None:
-            raise NotImplementedError("URN prefix is not currently supported")
+    @staticmethod
+    def under_prefix(urn, prefix):
+        """True when the text `urn` is the `prefix` or lies below it (the next
+        character is the "." or ":" that separates URN components), so that
+        tlg0562.tlg001.kit-eng1 does not also select tlg0562.tlg001.kit-eng1-high."""
+        urn, prefix = str(urn), str(prefix)
+        return urn == prefix or urn.startswith(prefix + ".") or urn.startswith(prefix + ":")
 
-        texts = dask.bag.from_sequence(
-            self.texts(urn_prefix.upTo(cts.URN.NO_PASSAGE) if urn_prefix else None)
-        )
+    def prepare_passages(self, urn_prefix=None):
+        # LOCAL CHANGE (2026-11-07): upstream raised NotImplementedError here, so
+        # `--urn-prefix` could not be used. The prefix (a string from
+        # get_urn_prefix_filter, already cut to the version level) selects the texts
+        # under it; documents are indexed by passage URN, so re-indexing one edition
+        # after its file changed overwrites its passages in place. Lets a corpus
+        # update re-index one edition (seconds) instead of the whole corpus (minutes).
+        texts = dask.bag.from_sequence(self.texts(urn_prefix))
 
         passages = []
         for text in texts:
@@ -147,6 +156,12 @@ class Indexer:
         passages = self.prepare_passages(urn_prefix=prefix_filter)
 
         print(f"Indexing {len(passages)} passages")
+        if prefix_filter and not self.dry_run and hasattr(self.pusher, "delete_under"):
+            # LOCAL CHANGE (2026-11-07): a scoped run replaces the edition's passages,
+            # so the ones already indexed under the prefix go first (no stale hits
+            # when the new edition has fewer passages).
+            deleted = self.pusher.delete_under(prefix_filter)
+            print(f"Deleted {deleted} passage(s) already indexed under {prefix_filter}")
         process_lemmas = LEMMA_CONTENT
 
         if process_lemmas:
@@ -206,7 +221,7 @@ class Indexer:
                     }
                     if str(text.urn) in exclude:
                         continue
-                    if urn_prefix and not str(text.urn).startswith(urn_prefix):
+                    if urn_prefix and not self.under_prefix(text.urn, urn_prefix):
                         continue
                     yield text
 
@@ -249,9 +264,15 @@ class Indexer:
                 )
             except MemoryError:
                 return words
-            except Exception:
+            except Exception as e:
+                # LOCAL CHANGE (2026-11-07): a passage whose text cannot be
+                # extracted (e.g. a toc reference deeper than the file's
+                # citation scheme, as in one PTA commentary) is logged and
+                # skipped. Upstream re-raises, which aborts the whole dask
+                # run and leaves every later passage unindexed.
                 sentry.captureException()
-                raise
+                print(f"Error {type(e).__name__}: {e} [urn={urn}]")
+                continue
             if not self.dry_run:
                 result = self.pusher.push(doc)
 
@@ -398,6 +419,24 @@ class DirectPusher:
         # we need to ensure the deque is cleared if less than
         # `chunk_size`
         self.commit_docs()
+
+    @staticmethod
+    def under_query(prefix):
+        """Query for the passage documents of the texts at or below `prefix`: `urn` is a
+        keyword field, and a passage URN continues its text URN with ":" (reference) or,
+        for a work or text group prefix, "." (the next URN component)."""
+        prefix = str(prefix)
+        return {"query": {"bool": {"should": [{"prefix": {"urn": prefix + ":"}},
+                                              {"prefix": {"urn": prefix + "."}}],
+                                   "minimum_should_match": 1}}}
+
+    def delete_under(self, prefix):
+        """LOCAL CHANGE (2026-11-07): delete the passages indexed under `prefix` (see
+        Indexer.index); returns how many. `refresh` makes the deletion visible before
+        the new passages are pushed."""
+        r = self.es.delete_by_query(index=self.index_name, body=self.under_query(prefix),
+                                    conflicts="proceed", refresh=True)
+        return r.get("deleted", 0)
 
     def __getstate__(self):
         s = self.__dict__.copy()
