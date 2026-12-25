@@ -8,12 +8,17 @@
 #
 #   bash scripts/fetch-data.sh           # fetch what is missing
 #   bash scripts/fetch-data.sh --plan    # print which corpus goes where, from which repository, and stop
+#   bash scripts/fetch-data.sh --corpora # only the corpora of corpora.conf, not deps/
 #
-# corpora.conf (at the repository root; SCAIFE_CORPORA_CONF names another file) has one corpus per line,
-# `<directory> <git url> [<branch or tag>]`; `#` starts a comment; a URL of `-` leaves the corpus out. The file in
-# the repository names the upstream repositories, which hold the Greek without translations; a deployment of the
-# product points it at the repositories the translations were published in (README "Deploying the product
-# elsewhere").
+# corpora.conf (at the repository root; SCAIFE_CORPORA_CONF names another file) has one corpus per line:
+#   <directory> <git url> [<branch or tag>]       cloned shallowly;
+#   <directory> <archive url> sha256:<digest>     an archive (.tar.gz, .tgz, .tar, .zip) downloaded into
+#                                                 <data-sources>/.downloads/, checked against the digest (required)
+#                                                 and unpacked; its one top-level directory becomes <directory>,
+#                                                 so a corpus set published as a release asset is fetched whole;
+#   <directory> -                                 left out.
+# `#` starts a comment. The file in the repository names the forks the translations are published in and the
+# release that holds the OGA set (README "Deploying the product elsewhere").
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -25,16 +30,48 @@ CONF="${SCAIFE_CORPORA_CONF:-$REPO_ROOT/corpora.conf}"
 corpora() {   # the conf's lines as "dir url ref", comments and blank lines dropped
   sed 's/#.*//' "$CONF" | awk 'NF >= 2 { print $1, $2, (NF >= 3 ? $3 : "") }'
 }
+is_archive() { case "$1" in *.tar.gz|*.tgz|*.tar|*.zip) return 0 ;; *) return 1 ;; esac; }
+archive_digest() {   # the sha256 an archive line must carry, or an error
+  case "${2:-}" in sha256:*) echo "${2#sha256:}" ;; *) echo "ERROR: corpora.conf: the archive line for $1 needs sha256:<digest> as its third field" >&2; exit 1 ;; esac
+}
 if [ "${1:-}" = "--plan" ]; then
   while read -r dir url ref; do
     if [ "$url" = "-" ]; then echo "  leave out  $DATA_SOURCES/$dir (no repository named)"
     elif [ -d "$DATA_SOURCES/$dir" ] && [ -n "$(ls -A "$DATA_SOURCES/$dir" 2>/dev/null)" ]; then echo "  present    $DATA_SOURCES/$dir"
+    elif is_archive "$url"; then sum="$(archive_digest "$dir" "$ref")" || exit 1; echo "  unpack     $DATA_SOURCES/$dir  <-  $url (sha256 $sum)"
     else echo "  clone      $DATA_SOURCES/$dir  <-  $url${ref:+ ($ref)}"; fi
   done < <(corpora)
   exit 0
 fi
+ONLY_CORPORA=0; [ "${1:-}" = "--corpora" ] && ONLY_CORPORA=1
 
-mkdir -p deps "$DATA_SOURCES"
+mkdir -p "$DATA_SOURCES"
+[ "$ONLY_CORPORA" = 1 ] || mkdir -p deps
+
+sha256_ok() {       # file sha256  (macOS has shasum, not sha256sum)
+  if command -v sha256sum >/dev/null 2>&1; then echo "$2  $1" | sha256sum --check --status
+  else [ "$(shasum -a 256 "$1" | cut -d' ' -f1)" = "$2" ]; fi
+}
+fetch_checked() {   # url dest sha256
+  if [ -f "$2" ] && sha256_ok "$2" "$3"; then echo "  skip  $2 (present, hash ok)"; return 0; fi
+  echo "  fetch $1"
+  curl -fsSL -o "$2" "$1"
+  sha256_ok "$2" "$3" || { echo "ERROR: $2 does not match its pinned sha256" >&2; rm -f "$2"; exit 1; }
+}
+unpack_checked() {  # url dest sha256: download (kept in <data-sources>/.downloads), verify, unpack the archive's one top-level directory as dest
+  local url="$1" dest="$2" sum="$3" dl="$DATA_SOURCES/.downloads" tmp top
+  if [ -d "$dest" ] && [ -n "$(ls -A "$dest" 2>/dev/null)" ]; then echo "  skip  $dest (already present)"; return 0; fi
+  mkdir -p "$dl"
+  fetch_checked "$url" "$dl/$(basename "$url")" "$sum"
+  tmp="$(mktemp -d "$DATA_SOURCES/.unpack.XXXXXX")"
+  echo "  unpack $(basename "$url") -> $dest"
+  case "$url" in *.zip) unzip -q "$dl/$(basename "$url")" -d "$tmp" ;; *) tar -xf "$dl/$(basename "$url")" -C "$tmp" ;; esac
+  top="$(ls -A "$tmp")"
+  if [ "$(printf '%s\n' "$top" | wc -l)" != 1 ] || [ ! -d "$tmp/$top" ]; then
+    rm -rf "$tmp"; echo "ERROR: $(basename "$url") must hold one top-level directory (found: $(echo "$top" | tr '\n' ' '))" >&2; exit 1
+  fi
+  mv "$tmp/$top" "$dest" && rmdir "$tmp"
+}
 
 clone_shallow() {   # url dest [branch-or-tag]
   local url="$1"
@@ -48,6 +85,7 @@ clone_shallow() {   # url dest [branch-or-tag]
   if [ -n "$ref" ]; then git clone --depth=1 --quiet --branch "$ref" "$url" "$dest"; else git clone --depth=1 --quiet "$url" "$dest"; fi
 }
 
+if [ "$ONLY_CORPORA" = 0 ]; then
 echo "==> deps/  (Morpheus + LSJ TEI + Open-Commentaries)"
 clone_shallow https://github.com/perseids-tools/morpheus-perseids.git         deps/morpheus-perseids
 clone_shallow https://github.com/perseids-tools/morpheus-perseids-api.git     deps/morpheus-perseids-api
@@ -55,28 +93,21 @@ clone_shallow https://github.com/PerseusDL/lexica.git                          d
 clone_shallow https://github.com/Open-Commentaries/homer.opencommentaries.org.git      deps/homer.opencommentaries.org
 clone_shallow https://github.com/Open-Commentaries/pausanias.opencommentaries.org.git  deps/pausanias.opencommentaries.org
 clone_shallow https://github.com/Open-Commentaries/pindar.opencommentaries.org.git     deps/pindar.opencommentaries.org
-
 echo
+fi
+
 echo "==> $DATA_SOURCES  (the text corpora of $CONF)"
 while read -r dir url ref; do
   if [ "$url" = "-" ]; then echo "  leave out  $dir (no repository named)"; continue; fi
+  if is_archive "$url"; then sum="$(archive_digest "$dir" "$ref")" || exit 1; unpack_checked "$url" "$DATA_SOURCES/$dir" "$sum"; continue; fi
   clone_shallow "$url" "$DATA_SOURCES/$dir" "$ref"
 done < <(corpora)
+[ "$ONLY_CORPORA" = 0 ] || exit 0
 
 echo
 echo "==> deps/typst, deps/fonts  (facing-page PDF export: Typst + Gentium Plus + Amiri)"
 # Pinned releases, verified by sha256; the archives stay beside what they unpack so a
 # re-run only checks them. The Typst binary is a static musl build for this machine.
-sha256_ok() {       # file sha256  (macOS has shasum, not sha256sum)
-  if command -v sha256sum >/dev/null 2>&1; then echo "$2  $1" | sha256sum --check --status
-  else [ "$(shasum -a 256 "$1" | cut -d' ' -f1)" = "$2" ]; fi
-}
-fetch_checked() {   # url dest sha256
-  if [ -f "$2" ] && sha256_ok "$2" "$3"; then echo "  skip  $2 (present, hash ok)"; return 0; fi
-  echo "  fetch $1"
-  curl -fsSL -o "$2" "$1"
-  sha256_ok "$2" "$3" || { echo "ERROR: $2 does not match its pinned sha256" >&2; rm -f "$2"; exit 1; }
-}
 TYPST_VERSION=v0.15.1
 case "$(uname -m)" in
   x86_64)  TYPST_ARCH=x86_64;  TYPST_SHA=a6d077d0a95eed5a2eba715b2dae06be954f624ccbf85758a03f389ded33118c ;;

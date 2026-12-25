@@ -28,13 +28,13 @@ step does: "Running it (fresh machine)".
 
 **The product** (the corpora with the translations in them, the OGA set,
 the audio): `corpora.conf` already names the forks the translations are
-published in, so fetch, clone the OGA set, optionally fetch the audio, then
-start. The steps, in order, are under "Deploying the product elsewhere".
+published in and the release that holds the OGA set, so one fetch brings both
+sets with their translations; optionally fetch the audio, then start. The
+steps, in order, are under "Deploying the product elsewhere".
 
 ```
 git clone <this repository> scaife-local && cd scaife-local
-bash scripts/fetch-data.sh                                        # deps + the corpora with the translations
-git clone <the OGA set's repository> data-sources/oga-corpora     # optional second set
+bash scripts/fetch-data.sh                                        # deps + both corpus sets with the translations
 bash scripts/fetch-audio.sh all                                   # optional, 4.4 GB
 bash scripts/start-stack.sh oga                                   # or `bash bootstrap.sh`
 ```
@@ -50,8 +50,9 @@ brings it back, and the **Corpus set** page in the viewer (or
 - `deps/` — cloned code dependencies (`.gitignore`d; auto-fetched)
 - `sv-data/` — host-side working tree bind-mounted into the container (CTS staging + sentinels + ATLAS DB)
 - `corpora.conf` — the text corpora to fetch, one per line with its git repository and branch: the three Greek corpora are the forks the translations are published in, the Latin and reference corpora the upstream repositories (see "Deploying the product elsewhere")
-- `scripts/fetch-data.sh [--plan]` — one-time fetch of everything in `deps/` and of the corpora in `corpora.conf` into `data-sources/` (`--plan` says what would go where); `scripts/test_fetch_data.py`
+- `scripts/fetch-data.sh [--plan|--corpora]` — one-time fetch of everything in `deps/` and of the corpora in `corpora.conf` into `data-sources/`: git lines are cloned shallowly, archive lines (a corpus set published as a release asset, with its `sha256:` digest) are downloaded into `data-sources/.downloads/`, checked and unpacked (`--plan` says what would go where, `--corpora` fetches the corpora only); `scripts/test_fetch_data.py`
 - `scripts/fetch-audio.sh` — optional: fetch line-by-line audio packages from the `audio-v1` release into the audio directory the viewers mount (`--where` names it; see "Audio"); `scripts/test_fetch_audio.py`
+- `scripts/publish-release.sh <tag> "<title>" <file>...` — publishes files as the assets of a GitHub release with curl and a token (`GITHUB_TOKEN`), no browser or `gh` needed: draft, upload, size check, publish (see "Deploying the product elsewhere"); `scripts/test_publish_release.py`
 - `scripts/build-oga-corpora.py` — builds the OGA corpus set, served by the second viewer (`scaife-viewer-oga`): the Greek texts as Opera Graeca Adnotata annotated them, in place of the live clones (see "Corpus sets")
 - `scripts/switch-corpora.sh clones|oga` — moves the front door (port 8000) to the named set's viewer: both run all the time, so the switch takes about a second and rebuilds nothing (see "Corpus sets"); `scripts/test_switch_corpora.py`
 - `scripts/switch-agent.sh` — the host side of the viewer's "Corpus set" page: carries out the switch the page requests (`sv-data/switch/request`) and reports in `sv-data/switch/status`; bootstrap.sh starts it (see "Corpus sets"); `scripts/test_switch_agent.py`
@@ -255,9 +256,11 @@ else (Latin, reference works, `kit-texts`, audio) is the same in both.
   syntax layers refer to.
 
 The set lives at `$SCAIFE_OGA_CORPORA` (default `data-sources/oga-corpora`,
-here `~/data-sources/oga-corpora`), a directory shaped like `data-sources/`
-that `scripts/build-oga-corpora.py` builds **once** from the unpacked
-`original_Greek_files.zip`:
+here `~/data-sources/oga-corpora`), a directory shaped like `data-sources/`.
+On a machine that lacks it, `scripts/fetch-data.sh` downloads it whole from
+the release `corpora.conf` names (with the translations in it; "Deploying the
+product elsewhere"). Here it is what `scripts/build-oga-corpora.py` built
+**once** from the unpacked `original_Greek_files.zip`:
 
 ```
 python3 -I scripts/build-oga-corpora.py \
@@ -387,7 +390,7 @@ launcher (a stub docker):
 
 ```
 python3 -m unittest scripts/test_build_oga_corpora.py   # 8 tests
-python3 -m unittest scripts/test_fetch_data.py           # 3 tests (the corpora list and --plan)
+python3 -m unittest scripts/test_fetch_data.py           # 5 tests (the corpora list, --plan, an archive line unpacked once from a checked download, a wrong digest refused)
 python3 -m unittest scripts/test_fetch_audio.py          # 2 tests (the package list and the destination rule)
 python3 -m unittest scripts/test_pdf_backlog.py          # 5 tests
 python3 -m unittest scripts/test_check_pdf_set.py        # 5 tests
@@ -396,6 +399,7 @@ python3 -m unittest scripts/test_switch_corpora.py       # 6 tests (a stub docke
 python3 -m unittest scripts/test_start_stack.py          # 6 tests
 python3 -m unittest scripts/test_stop_stack.py           # 4 tests
 python3 -m unittest scripts/test_compose_override.py     # 2 tests (both viewers get SCAIFE_BIND and SV_ALLOWED_HOSTS; 8001/8002 stay loopback); needs PyYAML, skips with a message without it
+python3 -m unittest scripts/test_publish_release.py      # 5 tests (a stub curl: draft, upload, size check, publish, --replace, no token)
 python3 -m unittest scripts/test_switch_agent.py         # 4 tests
 ```
 
@@ -775,9 +779,22 @@ files, and the TEI header of each carries its quality figures (translate_kit
   beside it wherever the tree is cloned; a set built before the notices or
   when those links were absolute is brought up to date with
   `python3 -I scripts/build-oga-corpora.py --relink --clones <data-sources> --out <the set>`),
-  or publish it as an archive (Zenodo gives it a DOI; the OGA corpus itself
-  lives there);
-- `data-sources/kit-texts` likewise, when it holds anything;
+  or publish it as an archive: it packs to about 290 MB
+  (`tar -czf oga-corpora-v1.tar.gz oga-corpora` in `data-sources/`, with
+  `sha256sum oga-corpora-v1.tar.gz > oga-corpora-v1.tar.gz.sha256`), well
+  under GitHub's 2 GB per release asset, and
+  `GITHUB_TOKEN=<token> bash scripts/publish-release.sh oga-v1 "OGA corpus set v1" <the two files>`
+  puts both on a release of this repository as the audio packages are. Done:
+  release `oga-v1` holds `oga-corpora-v1.tar.gz` (286 MB, sha256
+  `508190b8…`), and `corpora.conf` names it as an archive line, so
+  `fetch-data.sh` downloads, checks and unpacks it into
+  `data-sources/oga-corpora` on a machine that lacks the set. A new batch of
+  OGA translations means a new archive, a new release tag and a new line
+  (Zenodo is the other home; the OGA corpus itself lives there);
+- `data-sources/kit-texts` the same way: release `kit-texts-v1` holds
+  `kit-texts-v1.tar.gz` (1.3 MB, the Muqaddimah edition and its translation),
+  named in `corpora.conf` as an archive line; a re-export by the kit means a
+  new archive and tag;
 - the corpora are CC BY-SA 4.0 except the Patristic Text Archive, whose files
   each name their own licence in the TEI header, some of its non-Greek versions
   non-commercial (see "Licenses"); the forks keep the corpora's licence files
@@ -788,10 +805,8 @@ files, and the TEI header of each carries its quality figures (translate_kit
 ```
 # Docker (Engine 20.10+ with the Compose v2 plugin; "Requirements" above), git, curl, tar, python3
 git clone <this repository> scaife-local && cd scaife-local
-bash scripts/fetch-data.sh --plan    # what goes where (corpora.conf names the forks of step 1;
-                                     # put kit-texts' URL in place of `-` once it is published)
-bash scripts/fetch-data.sh           # deps + corpora (shallow; ~5 GB)
-git clone <the OGA set's repository> data-sources/oga-corpora      # or unpack its archive there; optional
+bash scripts/fetch-data.sh --plan    # what goes where (corpora.conf names the forks and the releases of step 1)
+bash scripts/fetch-data.sh           # deps + the corpora (shallow clones) + the OGA set and kit-texts (release archives); ~5 GB
 bash scripts/fetch-audio.sh all      # optional: the 15 line-level audio packages, 4.4 GB (see "Audio")
 bash scripts/start-stack.sh oga      # or `bash bootstrap.sh` attached; `clones` serves the live set first
 ```

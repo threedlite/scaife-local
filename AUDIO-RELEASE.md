@@ -172,6 +172,13 @@ fetch and ingest a package.
 
 ### 3. Create a draft, upload, check, publish
 
+Without the GitHub CLI: `scripts/publish-release.sh` does the same with curl
+and a personal access token (`GITHUB_TOKEN`, `repo` scope): it creates the
+release as a draft, uploads each file, checks the size GitHub reports against
+the file, and publishes only when every upload checked out
+(`GITHUB_TOKEN=<token> bash scripts/publish-release.sh audio-v1 "Audio packages v1" "$STAGE"/*.zip "$STAGE"/SHA256SUMS`).
+The `gh` route follows.
+
 Needs the GitHub CLI logged in as someone with write access to the repo
 (`gh auth login`, or `pbpaste | gh auth login --with-token` with a personal
 access token that has the `repo` scope). Each command is a single line, so
