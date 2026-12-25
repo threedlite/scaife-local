@@ -67,7 +67,7 @@ unpack_checked() {  # url dest sha256: download (kept in <data-sources>/.downloa
   echo "  unpack $(basename "$url") -> $dest"
   case "$url" in *.zip) unzip -q "$dl/$(basename "$url")" -d "$tmp" ;; *) tar -xf "$dl/$(basename "$url")" -C "$tmp" ;; esac
   top="$(ls -A "$tmp")"
-  if [ "$(printf '%s\n' "$top" | wc -l)" != 1 ] || [ ! -d "$tmp/$top" ]; then
+  if [ "$(printf '%s\n' "$top" | wc -l | tr -d ' ')" != 1 ] || [ ! -d "$tmp/$top" ]; then
     rm -rf "$tmp"; echo "ERROR: $(basename "$url") must hold one top-level directory (found: $(echo "$top" | tr '\n' ' '))" >&2; exit 1
   fi
   mv "$tmp/$top" "$dest" && rmdir "$tmp"
