@@ -282,8 +282,11 @@ python3 -I scripts/build-oga-corpora.py \
   kit made from the snapshot;
 - an existing set is rebuilt only with `--replace`, and never when it holds
   kit translations the build did not put there: those are the product;
-  `.corpus-set.json` holds the build report and each corpus's `.snapshot` file
-  names its source. The `.scaife-viewer.json` stubs under `sv-data/cts-oga/`
+  `.corpus-set.json` holds the build report, each corpus's `.snapshot` file
+  names its source, each corpus's `license.md` and `README.md` are copied from
+  the snapshot beside its `data/`, and the set's own `README.md` says where
+  everything came from and under what terms (written from the report; `--relink`
+  refreshes all three on an older set). The `.scaife-viewer.json` stubs under `sv-data/cts-oga/`
   record `ref: oga` with that name as `sha` (the `/corpora/repos` endpoint
   reads the content manifest, not the stubs, so it still says `local`).
 
@@ -383,7 +386,7 @@ Host-side tests for the builder (invented corpora, no stack needed) and for the 
 launcher (a stub docker):
 
 ```
-python3 -m unittest scripts/test_build_oga_corpora.py   # 7 tests
+python3 -m unittest scripts/test_build_oga_corpora.py   # 8 tests
 python3 -m unittest scripts/test_fetch_data.py           # 3 tests (the corpora list and --plan)
 python3 -m unittest scripts/test_fetch_audio.py          # 2 tests (the package list and the destination rule)
 python3 -m unittest scripts/test_pdf_backlog.py          # 5 tests
@@ -765,16 +768,20 @@ files, and the TEI header of each carries its quality figures (translate_kit
   repository fetches the translations as they stand at the last push; after
   a new batch of translations, push the forks again;
 - make `data-sources/oga-corpora` a repository too (`git init`, commit, push;
-  1.1 GB; its `.corpus-set.json` and each corpus's `.snapshot` travel with it,
-  its links to the Latin, reference and `kit-texts` corpora are relative, so
-  they point at the clones beside it wherever the tree is cloned; a set built
-  when those links were absolute is repaired with
+  1.1 GB; its `README.md` (provenance, licences, what was added), its
+  `.corpus-set.json`, each corpus's `.snapshot` and the corpora's own
+  `license.md` and `README.md` travel with it; its links to the Latin,
+  reference and `kit-texts` corpora are relative, so they point at the clones
+  beside it wherever the tree is cloned; a set built before the notices or
+  when those links were absolute is brought up to date with
   `python3 -I scripts/build-oga-corpora.py --relink --clones <data-sources> --out <the set>`),
   or publish it as an archive (Zenodo gives it a DOI; the OGA corpus itself
   lives there);
 - `data-sources/kit-texts` likewise, when it holds anything;
-- the corpora are CC BY-SA 4.0 (see "Licenses"); a published copy keeps their
-  licence files.
+- the corpora are CC BY-SA 4.0 except the Patristic Text Archive, whose files
+  each name their own licence in the TEI header, some of its non-Greek versions
+  non-commercial (see "Licenses"); the forks keep the corpora's licence files
+  and the OGA set carries copies of them.
 
 **2. On the target machine.**
 

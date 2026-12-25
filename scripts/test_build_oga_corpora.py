@@ -51,7 +51,9 @@ class BuildTests(unittest.TestCase):
         snap = os.path.join(self.oga, "canonical-greekLit-0.0.1", "data", "xx0001", "xx001")
         write(os.path.join(snap, "__cts__.xml"), WORK.format(extra=""))
         write(os.path.join(snap, "xx0001.xx001.test-grc1.xml"), "<TEI>snapshot text</TEI>")
-        write(os.path.join(self.oga, "canonical-greekLit-0.0.1", "README.md"), "not under data")
+        write(os.path.join(self.oga, "canonical-greekLit-0.0.1", "README.md"), "the snapshot's readme")
+        write(os.path.join(self.oga, "canonical-greekLit-0.0.1", "license.md"), "CC BY-SA 4.0 text")
+        write(os.path.join(self.oga, "canonical-greekLit-0.0.1", "build.xml"), "not a notice, not under data")
         # live clone: the same work with a newer edition text, two kit translations, and a work
         # the snapshot lacks with a kit translation of its own
         live = os.path.join(self.clones, "canonical-greekLit", "data", "xx0001", "xx001")
@@ -87,7 +89,7 @@ class BuildTests(unittest.TestCase):
         with open(os.path.join(self.oga, "canonical-greekLit-0.0.1", "data", "xx0001", "xx001", "__cts__.xml")) as fh:
             self.assertNotIn("kit-", fh.read())
         self.assertFalse(os.path.exists(os.path.join(self.out, "canonical-greekLit", "data", "xx0002")))   # work not in the snapshot
-        self.assertFalse(os.path.exists(os.path.join(self.out, "canonical-greekLit", "README.md")))         # only data/ is served
+        self.assertFalse(os.path.exists(os.path.join(self.out, "canonical-greekLit", "build.xml")))        # only data/ and the notices travel
         with open(os.path.join(self.out, "canonical-greekLit", ".snapshot")) as fh:
             self.assertEqual(fh.read().strip(), "canonical-greekLit-0.0.1")
 
@@ -187,6 +189,42 @@ class BuildTests(unittest.TestCase):
         with self.assertRaises(Exception):
             boc.merge_cts(WORK.format(extra=""), ["<ti:translation urn='x'>unclosed"])
         self.assertEqual(boc.merge_cts(WORK.format(extra=""), []), WORK.format(extra=""))
+
+
+
+    def test_notices_travel_with_the_set_and_relink_adds_them_to_an_older_set(self):
+        """A published set keeps each corpus's licence and readme beside its data/, and a README at its
+        top says where everything came from; --relink gives both to a set built before this rule."""
+        rep = boc.build(self.oga, self.clones, self.out, translations="clones")
+        corpus = os.path.join(self.out, "canonical-greekLit")
+        self.assertEqual(rep["corpora"]["canonical-greekLit"]["notices"], ["README.md", "license.md"])
+        with open(os.path.join(corpus, "license.md")) as fh:
+            self.assertEqual(fh.read(), "CC BY-SA 4.0 text")
+        with open(os.path.join(self.out, "README.md")) as fh:
+            readme = fh.read()
+        self.assertIn("canonical-greekLit-0.0.1", readme)                 # the snapshot id
+        self.assertIn(boc.OGA_DOI, readme)                                 # the deposit
+        self.assertIn("`README.md`, `license.md`", readme)                 # the notices kept
+        self.assertIn("not in the snapshot", readme)                       # First1K and PTA, absent here
+        self.assertIn("../clones/kit-texts", readme)                       # the pass-through link, relative to the set
+        self.assertIn("*.kit-*.xml", readme)                               # what was added
+        # an older set: no notices, no README, and a report that does not list them
+        for f in ("license.md", "README.md"):
+            os.remove(os.path.join(corpus, f))
+        os.remove(os.path.join(self.out, "README.md"))
+        with open(os.path.join(self.out, boc.MARKER)) as fh:
+            report = json.load(fh)
+        report["corpora"]["canonical-greekLit"].pop("notices")
+        with open(os.path.join(self.out, boc.MARKER), "w") as fh:
+            json.dump(report, fh)
+        boc.relink(self.clones, self.out)                                  # the report's `oga` directory is used
+        self.assertTrue(os.path.isfile(os.path.join(corpus, "license.md")))
+        self.assertTrue(os.path.isfile(os.path.join(self.out, "README.md")))
+        with open(os.path.join(self.out, boc.MARKER)) as fh:
+            self.assertEqual(json.load(fh)["corpora"]["canonical-greekLit"]["notices"], ["README.md", "license.md"])
+        # the data was never touched
+        with open(os.path.join(corpus, "data", "xx0001", "xx001", "xx0001.xx001.test-grc1.xml")) as fh:
+            self.assertEqual(fh.read(), "<TEI>snapshot text</TEI>")
 
 
 if __name__ == "__main__":

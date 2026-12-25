@@ -23,6 +23,13 @@ override — the same corpus names, each with its `data/` — so nothing else ch
   <out>/canonical-pdlrefwk        (the audio directory is handled by bootstrap.sh);
   <out>/kit-texts
   <out>/<corpus>/.snapshot        the snapshot directory's name, for the repo stubs;
+  <out>/<corpus>/license.md, README.md   the snapshot's licence and readme files (any file at its root
+                                  named licen[cs]e*, readme*, copying*, notice* or attribution*), copied,
+                                  so a published set keeps each corpus's notices beside its data/;
+  <out>/README.md                 a provenance note written from the report: the deposit, each
+                                  corpus's snapshot and notices, the kit translations and the licence
+                                  rule (every file's licence is in its own header; the set is
+                                  redistributed under the same terms);
   <out>/.corpus-set.json          the report below; also the marker that lets a later run
                                   replace the directory (a directory without it is refused).
 
@@ -57,6 +64,9 @@ KIT_FILE = re.compile(r"\.kit-[A-Za-z0-9-]+\.xml$")
 TRANSLATION = re.compile(r"<(\w+:)?translation\b[^>]*\burn=\"([^\"]*\.kit-[^\"]*)\"[^>]*>[\s\S]*?</\1translation>")
 WORK_END = re.compile(r"</(\w+:)?work>")
 MARKER = ".corpus-set.json"
+NOTICE = re.compile(r"^(licen[cs]e|readme|copying|notice|attribution)(\.[A-Za-z0-9]+)?$", re.I)
+OGA_DOI = "10.5281/zenodo.14206061"
+SET_README = "README.md"
 
 
 def find_snapshot(oga_root, name):
@@ -65,6 +75,64 @@ def find_snapshot(oga_root, name):
     hits = sorted(d for d in os.listdir(oga_root)
                   if d.startswith(name + "-") and os.path.isdir(os.path.join(oga_root, d, "data")))
     return hits[-1] if hits else None
+
+
+def copy_notices(snap_dir, out_dir):
+    """Copy the snapshot's licence and readme files (NOTICE, at its root) into <out>/<corpus>/, beside
+    data/: a published set keeps each corpus's notices. Returns the names copied, sorted."""
+    names = sorted(f for f in os.listdir(snap_dir)
+                   if NOTICE.match(f) and os.path.isfile(os.path.join(snap_dir, f)))
+    os.makedirs(out_dir, exist_ok=True)
+    for f in names:
+        shutil.copy2(os.path.join(snap_dir, f), os.path.join(out_dir, f))
+    return names
+
+
+def write_set_readme(out, report):
+    """<out>/README.md from the build report: what the set is, where each corpus comes from, what was
+    added, and the licence rule. Written by build() and refreshed by relink()."""
+    lines = [
+        "# A corpus set for the local Scaife viewer: the Opera Graeca Adnotata snapshot with translations",
+        "",
+        "This directory is served by the viewer as its `oga` corpus set (scaife-local README, \"Corpus sets\").",
+        "It was written by `scripts/build-oga-corpora.py` from the Greek TEI files that *Opera Graeca Adnotata*",
+        f"(Giuseppe Celano, Zenodo, DOI {OGA_DOI}, CC BY-SA 4.0) ships as `original_Greek_files`: a 2024",
+        "snapshot of three corpora, each in the CapiTainS layout (`<corpus>/data/<group>/<work>/`).",
+        "",
+        "| corpus | source | notices kept beside `data/` |",
+        "|---|---|---|",
+    ]
+    for name in SNAPSHOT_CORPORA:
+        r = report.get("corpora", {}).get(name) or {}
+        if not r.get("snapshot"):
+            lines.append(f"| {name} | not in the snapshot; nothing served | |")
+            continue
+        notices = ", ".join(f"`{n}`" for n in r.get("notices", [])) or "none found in the snapshot"
+        lines.append(f"| {name} | snapshot `{r['snapshot']}` ({r.get('files', 0)} files) | {notices} |")
+    for name in PASSTHROUGH_CORPORA:
+        r = report.get("corpora", {}).get(name) or {}
+        if r.get("link"):
+            lines.append(f"| {name} | a link (`{r['link']}`) to the live clone beside this set; not part of the snapshot | the clone's own |")
+    lines += [
+        "",
+        "Added to the snapshot: the translate_kit's translations, TEI files named `*.kit-*.xml` beside the Greek",
+        "they translate, each registered in its work's `__cts__.xml` (a copy; the snapshot's own index is not",
+        "changed). Each translation's TEI header states its source edition, its licence and its quality figures.",
+        "",
+        "## Licence",
+        "",
+        "Every file carries its own licence in its TEI header, and the corpora's notice files above restate",
+        "them: Creative Commons Attribution-ShareAlike 4.0 for the Perseus and First1KGreek texts, and for the",
+        "Patristic Text Archive a licence per file (Attribution, Attribution-ShareAlike, or Attribution-",
+        "NonCommercial for some of its non-Greek versions). Read a file's header before reusing it. The set as",
+        "a whole is redistributed under the same terms it was received under, with attribution to the Perseus",
+        "Digital Library, the Open Greek and Latin project, the Patristic Text Archive and the OGA deposit, and",
+        "this note says what was changed. `.corpus-set.json` is the build report; `<corpus>/.snapshot` names",
+        "each source directory.",
+        "",
+    ]
+    with open(os.path.join(out, SET_README), "w", encoding="utf-8") as fh:
+        fh.write("\n".join(lines))
 
 
 def place(src, dst, copy=False):
@@ -114,6 +182,7 @@ def build_corpus(name, snap_dir, clone_dir, out_dir):
             rep["files"] += 1
     with open(os.path.join(out_dir, ".snapshot"), "w") as fh:
         fh.write(rep["snapshot"] + "\n")
+    rep["notices"] = copy_notices(snap_dir, out_dir)
     clone_data = os.path.join(clone_dir, "data") if clone_dir else None
     if not clone_data or not os.path.isdir(clone_data):
         return rep
@@ -202,6 +271,7 @@ def build(oga_root, clones, out, translations="none", replace=False):
         if link:
             report["corpora"][name] = {"link": link}
     report["overlaid_files"] = [f for r in report["corpora"].values() for f in r.pop("overlaid_files", [])]
+    write_set_readme(out, report)
     with open(os.path.join(out, MARKER), "w") as fh:
         json.dump(report, fh, indent=1)
     return report
@@ -222,14 +292,22 @@ def passthrough_link(clones, out, name):
     return link
 
 
-def relink(clones, out):
-    """Point an existing set's pass-through links at <clones> again, relative (a set built when the links were
-    absolute, or moved beside other clones); the corpora themselves are not touched. Returns {name: link}."""
+def relink(clones, out, oga=None):
+    """Repair an existing set for publication: point its pass-through links at <clones> again, relative (a set
+    built when the links were absolute, or moved beside other clones), copy each corpus's notices from the
+    snapshot (the report's `oga` directory, or <oga>) where the set lacks them, and write the set's README.
+    The corpora's data/ is not touched. Returns {name: link}."""
     marker = os.path.join(out, MARKER)
     if not os.path.isfile(marker):
         raise SystemExit(f"{out} is not a corpus set built by this script ({MARKER} missing)")
     with open(marker) as fh:
         report = json.load(fh)
+    oga_root = oga or report.get("oga")
+    for name in SNAPSHOT_CORPORA:
+        r = report.setdefault("corpora", {}).setdefault(name, {})
+        snap = r.get("snapshot")
+        if snap and oga_root and os.path.isdir(os.path.join(oga_root, snap)):
+            r["notices"] = copy_notices(os.path.join(oga_root, snap), os.path.join(out, name))
     links = {}
     for name in PASSTHROUGH_CORPORA:
         dst = os.path.join(out, name)
@@ -243,6 +321,7 @@ def relink(clones, out):
             os.unlink(dst)                                   # the clone is gone: no dangling link
             report.get("corpora", {}).pop(name, None)
     report["clones"] = os.path.abspath(clones)
+    write_set_readme(out, report)
     with open(marker, "w") as fh:
         json.dump(report, fh, indent=1)
     return links
@@ -255,11 +334,12 @@ def main():
     ap.add_argument("--out", required=True, help="the corpus set to write (replaced if built by this script before)")
     ap.add_argument("--translations", default="none", help="kit translations to overlay: none (default), clones, or a data-sources-shaped directory")
     ap.add_argument("--replace", action="store_true", help="rebuild an existing --out (refused when it holds the kit's own exports)")
-    ap.add_argument("--relink", action="store_true", help="only point an existing --out's pass-through links (Latin, reference works, kit-texts) at --clones again, relative; the corpora are not touched")
+    ap.add_argument("--relink", action="store_true", help="repair an existing --out for publication: point its pass-through links (Latin, reference works, kit-texts) at --clones again, relative, copy the corpora's licence and readme files from the snapshot (--oga, or the directory the set was built from) and write the set's README; the corpora's data/ is not touched")
     a = ap.parse_args()
     if a.relink:
-        for name, link in relink(a.clones, a.out).items():
+        for name, link in relink(a.clones, a.out, a.oga).items():
             print(f"[oga-corpora] {name} -> {link}")
+        print(f"[oga-corpora] notices and {SET_README} written in {a.out}")
         return
     if not a.oga:
         ap.error("--oga is required (the unpacked original_Greek_files directory)")
