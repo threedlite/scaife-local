@@ -48,9 +48,9 @@ ONLY_CORPORA=0; [ "${1:-}" = "--corpora" ] && ONLY_CORPORA=1
 mkdir -p "$DATA_SOURCES"
 [ "$ONLY_CORPORA" = 1 ] || mkdir -p deps
 
-sha256_ok() {       # file sha256  (macOS has shasum, not sha256sum)
-  if command -v sha256sum >/dev/null 2>&1; then echo "$2  $1" | sha256sum --check --status
-  else [ "$(shasum -a 256 "$1" | cut -d' ' -f1)" = "$2" ]; fi
+sha256_ok() {       # file sha256  (macOS /sbin/sha256sum lacks --check; prefer shasum)
+  if command -v shasum >/dev/null 2>&1; then [ "$(shasum -a 256 "$1" | cut -d' ' -f1)" = "$2" ]
+  else echo "$2  $1" | sha256sum --check --status; fi
 }
 fetch_checked() {   # url dest sha256
   if [ -f "$2" ] && sha256_ok "$2" "$3"; then echo "  skip  $2 (present, hash ok)"; return 0; fi
